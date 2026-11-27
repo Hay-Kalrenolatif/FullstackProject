@@ -1,133 +1,225 @@
-# SIBAL — Sistem Inventaris Barang & Admintrasi Lab
+# SIBAL — Sistem Inventaris Barang & Administrasi Lab
 
-Aplikasi manajemen inventaris laboratorium komputer: spesifikasi PC, barang
-pendukung, riwayat perawatan, dan **pengajuan kerusakan dengan alur persetujuan
-admin**. Dibangun sebagai satu package Flutter dengan dua target: aplikasi
-mobile untuk siswa/pengelola lab, dan panel admin berbasis web.
+Aplikasi manajemen inventaris laboratorium komputer: pendataan PC dan barang
+pendukung, pelacakan riwayat pemeliharaan, dan **pelaporan kerusakan dengan alur
+persetujuan admin**. Dibangun sebagai satu package Flutter yang menghasilkan dua
+aplikasi dengan identitas login dan model data yang sama:
 
-Proyek portofolio — backend Supabase (PostgreSQL) plan Free, seluruh biaya Rp 0.
+| Target | Untuk siapa | Bentuk |
+| --- | --- | --- |
+| **Mobile** (`lib/main.dart`) | Siswa / pengelola lab | APK Android, 5 tab |
+| **Panel admin** (`lib/admin_main.dart`) | Admin / teknisi lab | Web (Flutter Web), 6 tab, responsif sampai layar HP |
+
+Backend memakai **Supabase (PostgreSQL) plan Free** dan panel web di-host statis
+di Netlify — seluruh biaya proyek **Rp 0**.
 
 **Demo langsung:** panel admin https://dancing-arithmetic-238ac5.netlify.app
-(login diperlukan; akun demo tersedia atas permintaan). APK mobile debug
-terpasang di perangkat uji (Redmi 9).
+(login diperlukan; akun demo tersedia atas permintaan). APK mobile siap pasang
+berada di `build/app/outputs/flutter-apk/app-debug.apk`, teruji di Redmi 9.
 
-## Fitur
+---
 
-**Mobile (siswa / pengelola lab)**
-- Beranda: kesiapan lab, prioritas penanganan, aktivitas terkini, broadcast admin.
-- Inventaris PC & barang pendukung: spesifikasi, status aset, stok — tetap
-  terbaca saat offline (cache lokal baca-saja).
-- Pengajuan kerusakan: satu tiket terbuka per aset, konfirmasi tiket existing,
-  pembatalan oleh pelapor; dinonaktifkan saat offline.
-- Pengajuan saya: lacak status `menunggu → diperiksa/diproses → selesai/ditolak/batal`.
-- Profil: edit nama/deskripsi, ganti password, logout dengan konfirmasi.
+## 1. Tentang aplikasi
 
-**Panel admin (Flutter Web)**
-- Antrean: periksa → setujui → tolak, dengan pemulihan status aset saat reject.
-- Aset: koreksi deskriptif PC/barang, ubah status, penyesuaian stok beralasan.
-- Riwayat: CRUD pemeliharaan mandiri di luar pengajuan (catat/ubah/hapus),
-  selesaikan pekerjaan (delta stok tercatat), buka lagi tiket.
-- Broadcast, pengguna (peran & keaktifan), dashboard KPI.
+### Masalah yang diselesaikan
 
-## Arsitektur
+Di lab komputer, kerusakan sering dilaporkan lisan atau lewat chat: tidak
+tercatat, tidak jelas siapa yang menangani, dan stok barang habis tanpa jejak.
+SIBAL menggantinya dengan **satu antrean tiket yang terstruktur** — setiap
+laporan punya status, penanggung jawab, dan riwayat pekerjaan yang bisa diaudit.
 
-- **Local-first, approval workflow.** Pengguna tidak pernah menulis tabel master;
-  semua perubahan lewat RPC atomik (`sibal_report_issue`, `sibal_approve_report`,
-  `sibal_complete_maintenance`, …) yang diverifikasi `app.resolve_admin()` di server.
-- **Supabase PostgreSQL = sumber kebenaran.** RLS + privilege sempit: klien
-  `authenticated` hanya SELECT tabel bisnis + UPDATE tiga kolom profil miliknya.
-  Signup selalu menghasilkan peran `user` (eskalasi lewat metadata ditutup di `0004`).
-- **Hive CE = cache baca-saja**, overwrite penuh saat sinkron; tidak ada antrean
-  tulis offline. `connectivity_plus` mengunci form pengajuan saat offline.
-- **Login username** dipetakan ke email sintetis `username@sibal.my.id`
-  (kembaran SQL `app.email_for_username()` dan `AppEnv.emailDomain`).
-- Panel admin **tidak** memakai cache: menyetujui tiket berdasarkan data basi
-  adalah kesalahan desain.
+### Prinsip utama
 
-## Struktur
+**Pengguna tidak pernah mengubah data master secara langsung.** Laporan pengguna
+masuk sebagai *pengajuan*; hanya admin yang menyetujui, menolak, atau mengubah
+data — dan setiap perubahan tercatat. Ini bukan sekadar aturan UI: database
+menolak tulisan langsung dari klien di lapis privilege dan RLS.
+
+### Fitur
+
+**Mobile — siswa / pengelola lab**
+
+- **Beranda** — kesiapan tiap lab, prioritas penanganan, aktivitas terkini,
+  pengumuman (broadcast) admin.
+- **Unit PC & Inventaris** — spesifikasi, status aset, stok barang pendukung;
+  tetap terbaca saat offline berkat cache lokal baca-saja.
+- **Laporkan kerusakan** — satu tiket terbuka per aset; aset yang sudah punya
+  tiket terbuka tidak menghasilkan duplikat, pengguna ikut mengonfirmasi.
+  Pengajuan bisa dibatalkan selama belum diproses, dan dinonaktifkan saat offline.
+- **Pengajuan saya** — lacak status tiket:
+  `menunggu → diperiksa/diproses → selesai/ditolak/batal`.
+- **Akun** — edit profil, ganti password, logout dengan konfirmasi.
+
+**Panel admin — web**
+
+- **Dashboard** — KPI antrean, pekerjaan terbuka, kesiapan PC, stok, pengguna;
+  tabel kesiapan per lab.
+- **Antrean** — periksa → setujui → tolak; status aset dipulihkan saat reject.
+- **Aset** — koreksi data PC/barang, ubah status aset, penyesuaian stok dengan
+  alasan wajib (setiap delta menulis baris riwayat).
+- **Riwayat** — CRUD pemeliharaan mandiri di luar pengajuan (catat/ubah/hapus),
+  selesaikan pekerjaan dengan delta stok, buka lagi tiket yang ditutup.
+- **Broadcast** — buat/ubah/terbitkan/tarik pengumuman untuk semua pengguna.
+- **Pengguna** — angkat/turunkan peran, aktif/nonaktifkan akun.
+
+### Alur kerja satu laporan
+
+1. **Lapor** — pengguna memilih aset dan menulis keluhan; RPC atomik membuat
+   tiket dan memindahkan status aset ke `dalam_pengajuan`.
+2. **Periksa** — admin menandai tiket `diperiksa` (aset ikut berstatus diperiksa).
+3. **Setujui / Tolak** — approve membuka satu pekerjaan pemeliharaan dan
+   mengubah status aset (`rusak`/`diperiksa`); reject memulihkan status aset
+   semula. Approve memakai ulang pekerjaan yang sudah ada — tidak bisa ganda.
+4. **Selesaikan** — pekerjaan ditutup, aset kembali `baik` (atau status akhir
+   lain), barang yang terpakai menggerakkan stok, dan tiket menjadi `selesai`.
+5. **Pantau** — pelapor melihat perkembangan di tab Pengajuan; tiket yang
+   ditutup masih bisa dibuka lagi oleh admin dengan alasan.
+
+## 2. Arsitektur sistem
 
 ```
-lib/main.dart               shell mobile (5 tab)
-lib/admin_main.dart         shell panel admin (6 tab) — tidak ikut ke APK
-lib/core/                   env (--dart-define) + bootstrap Supabase
-lib/models/                 enum domain (wire Postgres ↔ label UI) + kelas baris
-lib/services/               auth, repository cloud (satu-satunya jalur tulis),
-                            cache Hive, connectivity
-lib/state/                  AppState mobile
-lib/admin/                  halaman + state panel admin
-lib/pages/, lib/widgets/    layar mobile + komponen bersama
-lib/onboarding/             alur sambutan pertama kali
-supabase/migrations/        0001 skema · 0002 RLS/RPC · 0003 seed · 0004 hardening
-                            0005 workflow · 0006 RPC admin · 0007 domain email
-                            0008 keepalive demo
-test/                       cloud_model_test, admin_contract_test
-docs/                       mockup UI, peta revisi, diagram perancangan (.drawio)
-run.js + *.cmd              launcher yang menyuntikkan --dart-define dari .env
+┌─────────────────────┐        ┌─────────────────────┐
+│  Flutter Mobile     │        │  Flutter Web Admin  │
+│  (APK, 5 tab)       │        │  (Netlify, 6 tab)   │
+│  Hive CE: cache     │        │  tanpa cache        │
+│  baca-saja          │        │  (data harus segar) │
+└──────────┬──────────┘        └──────────┬──────────┘
+           │  JWT Supabase Auth (peran dibaca server)  │
+           ▼                                           ▼
+┌────────────────────────────────────────────────────────────┐
+│  Supabase                                                  │
+│  • PostgREST — baca tabel (RLS: SELECT saja utk klien)     │
+│  • RPC security-definer — SEMUA tulisan, atomik,           │
+│    diverifikasi app.resolve_admin() / kepemilikan sesi     │
+│  • PostgreSQL — sumber kebenaran, trigger penjaga status   │
+│  • pg_cron + pg_net — keepalive harian (masa demo)         │
+└────────────────────────────────────────────────────────────┘
 ```
 
-## Menjalankan
+### Satu package, dua target
 
-Prasyarat: Flutter SDK, project Supabase (skema sudah di-apply), file `.env`
-(salin dari `.env.example`; berisi `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY`
-saja untuk klien — jangan pernah memasukkan secret key).
+`lib/main.dart` (mobile) dan `lib/admin_main.dart` (web) berbagi model domain,
+repository cloud, dan tema. Kode admin lives di `lib/admin/` dan **tidak
+diimpor shell mobile**, sehingga tidak ikut ter-compile ke APK. Konfigurasi
+(URL + publishable key) disuntikkan saat compile lewat `--dart-define`;
+launcher `run.js` membacanya dari `.env` yang di-gitignore.
 
-```bash
-flutter pub get
-# klik dua kali di Windows, atau:
-node run.js mobile        # run di perangkat/emulator terhubung
-node run.js admin         # panel admin di http://localhost:8080
-node run.js mobile-web    # shell mobile di browser http://localhost:8081
-node run.js check         # verifikasi .env terbaca
-```
+### Local-first, cloud sebagai kebenaran
 
-Tanpa launcher, sertakan konfigurasi saat compile (nilainya tertanam di binary):
+1. Perubahan data di cloud hanya terjadi lewat **persetujuan pengajuan** atau
+   **tindakan admin** — keduanya RPC, tidak ada jalur ketiga.
+2. Aplikasi online mengambil data terbaru pada fetch berikutnya.
+3. Hasil fetch **menimpa penuh** cache Hive CE (baca-saja, tanpa antrean tulis).
+4. Saat offline, cache menjadi penyelamat: data terakhir tetap terbaca, form
+   pengajuan dikunci dan banner offline tampil (`connectivity_plus`).
 
-```bash
-flutter run --dart-define=SUPABASE_URL=<url> --dart-define=SUPABASE_PUBLISHABLE_KEY=<key>
-```
+Panel admin sengaja **tidak** memakai cache: menyetujui tiket berdasarkan data
+basi adalah kesalahan desain.
 
-Database: `supabase db push --remote="$SUPABASE_DB_URL"` (session pooler,
-user `postgres.<ref>`). Seed demo diisi lewat RPC, bukan INSERT mentah, supaya
-guard status dan invariant satu tiket terbuka per aset tetap tegak.
+### Desain database bertipe
 
-## Uji
+Skema relasional nyata (bukan tabel generik JSON): `labs`, `profiles`, `pcs`,
+`supporting_items`, `reports`, `report_witness`, `maintenance_histories`,
+`announcements` — plus view `v_lab_stats`. Status adalah **enum Postgres**,
+bukan teks bebas, sehingga nilai mustahil menyimpang dari domain:
 
-```bash
-flutter analyze
-flutter test        # model cloud + kontrak RPC panel admin
-```
+- Tiket: `menunggu / diperiksa / diproses / selesai / ditolak / batal`.
+- Aset: `baik / dalam_pengajuan / diperiksa / rusak / habis / purnatugas`.
+- Pekerjaan: `tertunda / berjalan / selesai / dibatalkan`, dengan 7 jenis
+  pemeliharaan (perbaikan, penggantian, pembersihan, pelengkapan, inspeksi,
+  pemindahan, purnatugas).
 
-Verifikasi alur database (RLS, eskalasi hak, report→check→approve→complete,
-anti-double-approve, buku stok) dijalankan lewat harness SQL terpisah terhadap
-project live — bukan hanya parser.
+Invariant ditegakkan di database, bukan di klien:
 
-## Build & distribusi
+- **Satu tiket terbuka per aset** (partial unique index).
+- **Satu pekerjaan terbuka per tiket**; `report_id` boleh NULL untuk inspeksi
+  rutin di luar pengajuan.
+- **Trigger penjaga status** menolak perubahan status di luar RPC yang sah.
+- **Buku stok**: setiap delta qty wajib beralasan dan menulis baris riwayat;
+  qty negatif ditolak; delta untuk PC ditolak (stok hanya barang).
+- Kolom teks memakai konvensi `app.text_field`: `null` = jangan ubah,
+  `''` = kosongkan — membedakan "tidak disentuh" dan "dikosongkan" sampai ke SQL.
 
-```bash
-node run.js build-mobile   # APK debug, kredensial tertanam
-node run.js build-admin    # build/web siap di-host statis
-```
+### Keamanan berlapis
 
-APK release untuk demo (ukuran per-ABI):
+- **Privilege sempit**: klien `authenticated` hanya SELECT tabel bisnis +
+  UPDATE tiga kolom profil miliknya (`full_name`, `description`, `avatar_path`).
+  Tidak ada grant INSERT/UPDATE tabel bisnis — jalur tulis hanya RPC.
+- **RPC security-definer** memverifikasi peran di server
+  (`app.resolve_admin()`); layar "bukan admin" di klien hanyalah kosmetik.
+- **Signup selalu berperan `user`** — eskalasi lewat `raw_user_meta_data`
+  ditutup di migration `0004` (metadata signup adalah input musuh).
+- **Login username** dipetakan ke email sintetis `username@sibal.my.id`,
+  kembaran di SQL (`app.email_for_username()`) dan Dart (`AppEnv.emailDomain`).
+- **Tidak ada rahasia di bundle** web/APK — hanya publishable key; secret key
+  tidak pernah masuk kode, aset, atau `--dart-define`.
+- Admin pertama di-bootstrap manual lewat SQL Editor (satu-satunya jalur
+  bypass RLS, atas nama manusia); admin berikutnya diangkat dari panel.
 
-```bash
-flutter build apk --release --split-per-abi \
-  --dart-define=SUPABASE_URL=<url> --dart-define=SUPABASE_PUBLISHABLE_KEY=<key>
-```
+### RPC atomik, bukan rangkaian tulisan klien
 
-Panel admin adalah file statis setelah build (`node run.js build-admin` →
-`build/web`). Deploy pertama lewat **Netlify Drop** (seret folder `build/web`
-ke app.netlify.com/drop). Situs baru di tim Netlify baru default-nya Private —
-ubah **Project configuration → General → Visitor access → Project visibility**
-ke **Public** agar bisa diakses tanpa login Netlify. Tidak ada rahasia di
-bundle web — hanya publishable key; penegakan peran tetap di server.
+Approve dan complete masing-masing **satu transaksi**: status tiket, status
+aset, stok, dan baris riwayat berubah bersama atau tidak sama sekali. Pola
+"dua RPC beruntun dari klien" dilarang oleh desain — bila panggilan pertama
+sukses dan kedua gagal, aset berubah tapi tiket tetap terbuka dan bisa
+disetujui ulang.
 
-## Catatan operasional
+## 3. Teknik pembuatan proyek
 
-- Project Free Supabase di-pause setelah 7 hari tanpa aktivitas; migration
-  `0008_keepalive.sql` memasang job `pg_cron` + `pg_net` harian selama masa demo
-  dan berhenti sendiri setelahnya.
-- Admin pertama di-bootstrap manual lewat SQL Editor; pengangkatan admin
-  berikutnya lewat `sibal_set_user_role` dari panel.
-- "Confirm email" di dashboard Supabase harus OFF agar signup mandiri berhasil
-  (domain sintetis tidak punya inbox).
+Cara proyek ini dibangun, dan pelajaran yang membentuknya:
+
+**Spesifikasi hidup.** `AGENTS.md` adalah sumber keputusan: stack, skema, alur,
+batasan yang tidak boleh dilanggar, dan status pengerjaan — diperbarui tiap
+keputusan berubah (mis. Retool ditinggalkan → Flutter Web, 2026-11-03).
+Diagram perancangan (ERD, use case, activity, sequence, class di
+`docs/perancangan/`) direkonsiliasi terhadap migration dan kode nyata, bukan
+dibiarkan basi; riwayat koreksinya tercatat di `CATATAN-REKONSILIASI.md`.
+
+**Desain dulu, kode kemudian.** Mockup HTML+PNG dari desainer disimpan di
+`docs/design/` dan dipetakan selisihnya terhadap kode di `PETA-REVISI-UI.md`
+sebelum lapisan presentasi disentuh. Nilai mockup yang tidak punya kolom di
+skema (uptime, garansi, kapasitas lab) **tidak dipalsukan** di UI — skema tetap
+acuan data, mockup acuan tampilan.
+
+**Migration bertahap, dieksekusi sebelum diklaim selesai.** Skema tumbuh lewat
+`0001`–`0009` (skema → keamanan → seed → hardening → perbaikan alur → RPC admin
+→ domain email → keepalive → CRUD riwayat). Tiga cacat nyata lolos parser dan
+hanya muncul saat dieksekusi: ambiguitas kolom OUT (42702), eskalasi peran lewat
+signup, dan typo enum `perlengkapan` vs `pelengkapan`. Pelajarannya jadi aturan:
+**jangan anggap SQL selesai sebelum dijalankan di database sungguhan.**
+
+**Uji kontrak lewat jalur klien nyata.** Harness SQL/HTTP menjalankan assertion
+terhadap project live sebagai role `authenticated` dengan JWT — bukan role
+`postgres` yang mem-bypass RLS. Yang dibuktikan: RLS untuk `authenticated`/`anon`,
+penolakan eskalasi, siklus penuh report→check→approve→complete,
+anti-double-approve, buku stok, konvensi `null`/`''`, guard CRUD, dan pembersihan
+data uji yang **diassertion kembali persis seperti seed** (bukan diasumsikan).
+Di sisi Flutter, 36 assertion menguji round-trip model `fromRow ↔ toJson`
+(jalur cache) dan kontrak parameter RPC panel.
+
+**Jebakan SDK didokumentasikan, bukan ditemukan ulang.** Empat perilaku yang
+lolos `flutter analyze` tapi gagal saat request nyata dicatat di spesifikasi:
+`order()` postgrest-dart default descending; PostgREST mencocokkan RPC dari
+argumen yang dikirim (parameter opsional wajib punya DEFAULT); RPC `void`
+menjawab 204; dan `refresh()` sebelum login hanya menghasilkan error palsu.
+Setelah mengubah function di luar `db push`, cache skema PostgREST di-reload
+lewat `notify pgrst, 'reload schema'`.
+
+**UI iteratif bersama pengguna.** Panel dan layar mobile direvisi lewat
+feedback langsung (tabel ditolak scroll samping → kembali ke tabel asli dengan
+menu titik-3; di HP tabel jadi daftar kartu berlabel + drawer hamburger).
+Keputusan bentuk yang mengikat dicatat: form hanya mengirim kolom yang diubah,
+dialog tidak menutup sebelum RPC sukses, dan stok disebut eksplisit
+absolut (Aset) vs delta (Riwayat) supaya tidak bergerak dua kali.
+
+**Operasi Rp 0 yang sadar retensi.** Project Free di-pause setelah 7 hari tanpa
+aktivitas, maka `0008_keepalive.sql` memasang `pg_cron` + `pg_net` harian yang
+berhenti sendiri setelah masa demo. Panel web = file statis (Netlify Drop,
+tanpa server); APK debug dengan kredensial tertanam bisa dibagikan langsung
+sebagai file untuk demo.
+
+---
+
+*Dokumentasi teknis mendalam: `AGENTS.md` (spesifikasi & keputusan),
+`docs/PANDUAN-TES.md` (skenario uji dua peran), `docs/perancangan/` (diagram),
+`docs/design/` (mockup & peta revisi UI).*
