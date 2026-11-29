@@ -7,7 +7,7 @@ aplikasi dengan identitas login dan model data yang sama:
 
 ## Demo:
 - Web: sibal-admin.netlify.app
-
+- Dokumentasi lengkap mengenai antarmuka sistem dapat dilihat pada folder [Dokumentasi Interface](./lib/docs/interface/).
 ## Target dan Bentuk
 
 | Target | Untuk siapa | Bentuk |
