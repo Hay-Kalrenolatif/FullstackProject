@@ -5,6 +5,19 @@ pendukung, pelacakan riwayat pemeliharaan, dan **pelaporan kerusakan dengan alur
 persetujuan admin**. Dibangun sebagai satu package Flutter yang menghasilkan dua
 aplikasi dengan identitas login dan model data yang sama:
 
+
+## ⚙️ Engineering Workflow & AI-Assisted Development
+
+Dalam alur kerja pengembangan sehari-hari, saya mengintegrasikan berbagai alat berbasis AI untuk mempercepat fase eksplorasi dan implementasi, dengan tetap berpegang pada prinsip **fundamental rekayasa perangkat lunak**:
+
+- **Architecture-First Approach:** Perancangan struktur data, relasi *database* (PostgreSQL/SQL), serta alur *state management* dirancang secara manual terlebih dahulu sebelum masuk ke tahap generasi kode.
+- **Contextual Code Acceleration:** Memanfaatkan **GitHub Copilot**, **Qoder**, dan **OpenCode CLI** di lingkungan VS Code untuk mempercepat penulisan *boilerplate*, *refactoring* modul, serta pembuatan *unit test*.
+- **Second-Opinion & Debugging:** Menggunakan **Google Gemini (AI Studio)**, **Claude**, dan **DeepSeek** (via OpenRouter) sebagai *technical sounding board* untuk membedah *edge cases*, menganalisis kompleksitas algoritma, dan mengoptimalkan performa kueri.
+- **Strict Verification & Code Ownership:** Setiap baris kode yang dibantu oleh AI selalu melalui proses *code review* mandiri, pengujian lokal, dan validasi keamanan untuk memastikan kode tetap bersih, terstruktur, dan mudah dipelihara (*maintainable*).
+
+
+## Target dan Bentuk
+
 | Target | Untuk siapa | Bentuk |
 | --- | --- | --- |
 | **Mobile** (`lib/main.dart`) | Siswa / pengelola lab | APK Android, 5 tab |
