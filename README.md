@@ -6,7 +6,7 @@ persetujuan admin**. Dibangun sebagai satu package Flutter yang menghasilkan dua
 aplikasi dengan identitas login dan model data yang sama:
 
 ## Demo:
-- Web: sibal-admin.netlify.app
+- **Web:** [Web Admin](https://sibal-admin.netlify.app)
 - Dokumentasi lengkap mengenai antarmuka sistem dapat dilihat pada folder [Dokumentasi Interface](./docs/interface/).
 ## Target dan Bentuk
 
