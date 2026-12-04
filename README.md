@@ -55,14 +55,14 @@ Seluruh proyek dioperasikan dengan biaya **Rp 0** menggunakan **Supabase Free Pl
 ## Arsitektur & Keamanan
 
 ```text
-┌─────────────────────┐        ┌─────────────────────┐
-│  Flutter Mobile     │        │  Flutter Web Admin  │
-│  (APK, 5 tab)       │        │  (Netlify, 6 tab)   │
-│  Hive CE: cache     │        │  tanpa cache        │
-│  baca-saja          │        │  (data selalu segar)│
-└──────────┬──────────┘        └──────────┬──────────┘
-           │  JWT Supabase Auth (peran dibaca server)  │
-           ▼                                           ▼
+┌─────────────────────┐                   ┌─────────────────────┐
+│  Flutter Mobile     │                   │  Flutter Web Admin  │
+│  (APK, 5 tab)       │                   │  (Netlify, 6 tab)   │
+│  Hive CE: cache     │                   │  tanpa cache        │
+│  baca-saja          │                   │  (data selalu segar)│
+└──────────┬──────────┘                   └──────────┬──────────┘
+           │ JWT Supabase Auth (peran dibaca server) │
+           ▼                                         ▼
 ┌────────────────────────────────────────────────────────────┐
 │  Supabase                                                  │
 │  • PostgREST — baca tabel (RLS: SELECT saja untuk klien)   │
