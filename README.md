@@ -9,11 +9,10 @@ Aplikasi manajemen inventaris laboratorium komputer untuk pendataan PC, barang p
 - **Perancangan Sistem (UML & ERD):** [Lihat folder Perancangan](./docs/perancangan/)
 
 ## Preview Antarmuka
-> *Tip: Ganti tautan gambar di bawah ini dengan nama file PNG/JPG yang ada di folder `docs/interface/` agar langsung tampil di GitHub.*
 
 | Mobile App (Siswa / Pengelola Lab) | Web Admin Panel (Admin / Teknisi) |
 | --- | --- |
-| [docs/interface/mobile/beranda.jpeg] | [./docs/interface/web-admin-preview.png] |
+| ![Mobile App](./docs/interface/mobile/beranda.jpeg) | ![Web Admin Panel](./docs/interface/web/Dashboard.png) |
 
 ## Target Aplikasi
 
