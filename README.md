@@ -13,7 +13,7 @@ Aplikasi manajemen inventaris laboratorium komputer untuk pendataan PC, barang p
 
 | Mobile App (Siswa / Pengelola Lab) | Web Admin Panel (Admin / Teknisi) |
 | --- | --- |
-| [./docs/interface/mobile-preview.png] | [./docs/interface/web-admin-preview.png] |
+| [docs/interface/mobile/beranda.jpeg] | [./docs/interface/web-admin-preview.png] |
 
 ## Target Aplikasi
 
