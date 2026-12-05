@@ -438,3 +438,139 @@ realitanya satu RPC atomik; (c) kosakata status memakai nilai wire nyata
 (d) class diagram tidak lagi memuat `InventoryRepository.createPC/deletePC` dan
 `AuthService.createUser/deleteUser` yang tidak ada di klien, dan kini memuat
 `LocalCache` + `ConnectivityService` + `AppState`.
+
+---
+
+## Bagian 9 — Tugas uji & demo, Senin 7 Desember 2026
+
+Status per 5 Desember 2026: `flutter test` **53/53 lolos**, `flutter analyze` bersih,
+coverage 45.9%, Supabase `auth/v1/health` OK, dan `mailer_autoconfirm = true`
+(Confirm email OFF). Yang masih terbuka: **satu siklus admin lewat UI dengan kredensial
+nyata**, bukti tangkapan layar, serta data demo (`reports = 0`, `maintenance_histories = 0`).
+Sesi Senin ini menutup ketiganya tanpa mengubah skema.
+
+### Batasan yang harus diingat sebelum mulai
+
+- **Offline hanya diuji di Android.** Di web, `ConnectivityService.start()` sengaja
+  keluar lebih dulu (`kIsWeb`) dan `AppState.refresh()` tidak melempar `_Offline`.
+  Konsekuensinya Chrome tidak menampilkan banner offline dan tombol tetap aktif;
+  kegagalan request muncul sebagai pesan mentah (mis. `Received an empty response
+  with status code 404` dari GoTrue). Itu **bukan bug** yang perlu diperbaiki di sesi uji.
+- **Jangan pakai `SUPABASE_SECRET_KEY`** di `--dart-define`, kode, atau `assets/`.
+- **Jangan membuat data demo dengan INSERT mentah.** Jalur yang sah hanya RPC
+  `sibal_report_issue` → `sibal_check_report` → `sibal_approve_report` →
+  `sibal_complete_maintenance`, supaya trigger status dan invariant “satu tiket
+  terbuka per aset” tidak dilanggar.
+- Project Free bisa di-pause setelah 7 hari tanpa aktivitas. `0008_keepalive.sql`
+  menyentuh DB tiap hari sampai 21 Desember; tetap cek `/auth/v1/health` sebelum demo.
+- Akun admin pertama tidak bisa diangkat dari panel. Kalau belum ada:
+  `update public.profiles set role = 'admin' where username = '<nama>';` di SQL Editor.
+
+### Definisi selesai (Definition of Done)
+
+Sesi dianggap selesai hanya bila semua ini ada:
+
+1. Satu tiket menyelesaikan siklus penuh `menunggu → diperiksa → diproses → selesai`
+   dengan id tiket yang dicatat.
+2. Satu tiket `menunggu` dan satu pengumuman tertinggal di DB sebagai data demo.
+3. Tangkapan layar tiap tahap tersimpan di `docs/uji/2026-12-07/`.
+4. Output query verifikasi (bagian U6) ditempel ke catatan sesi.
+5. `flutter analyze` bersih, `flutter test` 53/53, CI hijau setelah push.
+6. Bagian 6 `AGENTS.md` diperbarui: butir “belum terbukti” ditandai terbukti
+   beserta tanggal dan id tiket.
+
+### Daftar tugas
+
+| ID | Tugas | Konteks & alasan | Langkah | Bukti / acceptance | Estimasi |
+|---|---|---|---|---|---|
+| **U0** | Cek prasyarat | DB pause dan Confirm email adalah dua kegagalan demo yang paling mahal; keduanya bisa dicek tanpa membuka dashboard | `Invoke-RestMethod "$($cfg.SUPABASE_URL)/auth/v1/health" -Headers @{apikey=$cfg.SUPABASE_PUBLISHABLE_KEY}`; cek `/auth/v1/settings` → `mailer_autoconfirm`; `flutter devices`; `flutter test` | health 200, `mailer_autoconfirm=true`, 53 test lolos, emulator muncul | 15 m |
+| **U1** | Jalankan mobile Android | Target produksi mobile, bukan Chrome; Hive/connectivity hanya berjalan di sini | `flutter emulators --launch Pixel_7`; `flutter run -d <id> --dart-define=...`; signup satu akun `user` baru; login | Aplikasi terbuka, sesi langsung aktif tanpa email, data Lab/PC tampil | 20 m |
+| **U2** | Buat tiket dari mobile | Titik awal siklus; membuktikan RPC `sibal_report_issue` dan status aset `dalam_pengajuan` | Tab Unit PC → pilih PC → **Laporkan Kerusakan** → isi keluhan + severity → kirim; ulangi sekali pada aset yang sama | Tiket `menunggu` di Pengajuan Saya; aset `dalam_pengajuan`; percobaan kedua mengembalikan `reused = true`, bukan tiket baru; catat 8 karakter id | 10 m |
+| **U3** | Admin **Periksa** | Membuktikan tiket masuk antrean, status aset ikut berubah, dan pekerjaan `tertunda` lahir dalam transaksi yang sama | Login admin → tab **Antrean** → buka detail → aksi **Periksa** → catatan opsional → **Tandai diperiksa** | Tiket `diperiksa`; aset `diperiksa`; **tepat satu** riwayat `tertunda` kategori `inspeksi`; KPI pekerjaan terbuka +1; screenshot | 10 m |
+| **U4** | Admin **Setujui** | Membuktikan reuse pekerjaan `tertunda` (bukan baris kedua), pembatasan status, dan stok tidak bergerak ganda | Antrean → **Setujui** → tindakan ≥3 karakter → kategori → status aset `rusak` → delta stok `0` untuk PC | Tiket `diproses`; pekerjaan `tertunda` berubah `berjalan` (tetap satu baris); opsi `baik` tidak tersedia; stok tidak berubah; screenshot | 10 m |
+| **U5** | Admin **Selesaikan** | Pekerjaan penutup adalah satu-satunya jalan aset kembali `baik` lewat tiket | Tab **Riwayat** → pekerjaan `berjalan` → **Selesaikan** → outcome `baik` → delta `0` | Pekerjaan `selesai` + `completed_at`; tiket `selesai`; aset `baik`; delta stok tetap 0; screenshot | 10 m |
+| **U6** | Verifikasi silang | Memastikan UI tidak berbohong: state DB, mobile, dan panel harus sepakat | Refresh mobile (Pengajuan Saya + status aset); cek Dashboard/Antrean/Riwayat; jalankan query di bawah | Query menunjukkan `tiket=selesai`, `aset=baik`, `pekerjaan=selesai`, `qty_delta=0`; antrean kosong; mobile menampilkan `selesai` | 10 m |
+| **U7** | Uji negatif | Membuktikan penolakan terjadi di server, bukan hanya di UI | Lihat matriks U7 di bawah | Semua kasus ditolak dengan pesan yang benar; tidak ada perubahan state | 20 m |
+| **U8** | Data demo | DB sekarang kosong; demo butuh tiket hidup dan riwayat stok yang terlihat | Buat tiket barang pendukung lewat mobile → check → approve dengan `qty_delta` **atau** complete dengan delta, jangan dua-duanya; sisakan satu tiket `menunggu` | Minimal satu riwayat dengan `qty_delta ≠ 0`, satu tiket `menunggu` untuk demo Antrean, satu pengumuman | 20 m |
+| **U9** | Dokumentasi & commit | Tanpa bukti dan catatan, hasil sesi tidak bisa dipakai di laporan | Simpan screenshot; perbarui Bagian 6; `flutter analyze && flutter test`; commit; push; cek CI | `docs/uji/2026-12-07/` terisi, AGENTS diperbarui, CI hijau | 20 m |
+
+### Matriks uji negatif (U7)
+
+| Kasus | Cara | Hasil yang harus terjadi |
+|---|---|---|
+| Akun non-admin membuka panel | Login panel dengan akun `user` | Layar “Anda bukan admin”; tidak ada data bisnis yang bisa diubah |
+| Setujui dua kali | Approve tiket yang sudah `diproses`, atau klik ulang | Ditolak server: “Pengajuan sudah diproses” |
+| Approve dengan status `baik` | Pilih `baik` bila opsi bisa dipaksa lewat request | Ditolak: “Status hasil persetujuan hanya bisa rusak atau diperiksa” |
+| Delta stok pada PC | Isi `p_qty_delta ≠ 0` untuk tiket PC | Ditolak: “Perubahan stok hanya untuk barang pendukung” |
+| Stok tanpa alasan | Tab Aset → ubah qty tanpa alasan ≥3 karakter | Ditolak server; tidak ada baris riwayat stok |
+| Laporan ganda | Laporkan aset yang sama dua kali | Tiket pertama dipakai ulang (`reused=true`), bukan tiket baru |
+| Offline di Android | Airplane mode / `adb shell svc wifi disable` + `svc data disable` | Banner offline, data cache tetap tampil, tombol berubah “Butuh koneksi untuk melapor”; setelah online kembali normal |
+| Offline di Chrome | Matikan jaringan saat `-d chrome` | **Tidak diuji sebagai acceptance**; perilaku web memang tanpa banner (lihat batasan) |
+
+### Perintah yang dipakai
+
+```powershell
+cd D:\botan
+$cfg = Get-Content .env | Where-Object { $_ -match '^[A-Za-z0-9_]+=' } | ConvertFrom-StringData
+
+# mobile
+flutter emulators --launch Pixel_7
+flutter devices
+flutter run -d <device-id> --dart-define=SUPABASE_URL=$cfg.SUPABASE_URL --dart-define=SUPABASE_PUBLISHABLE_KEY=$cfg.SUPABASE_PUBLISHABLE_KEY
+
+# panel admin (boleh Chrome untuk sesi uji)
+flutter run -d chrome -t lib/admin_main.dart --dart-define=SUPABASE_URL=$cfg.SUPABASE_URL --dart-define=SUPABASE_PUBLISHABLE_KEY=$cfg.SUPABASE_PUBLISHABLE_KEY
+
+# automatis
+flutter analyze
+flutter test
+
+# offline Android
+adb shell svc wifi disable
+adb shell svc data disable
+```
+
+Query verifikasi U6 (ganti `<id-tiket>`):
+
+```sql
+select r.status as tiket,
+       p.status as aset,
+       m.status as pekerjaan,
+       m.category,
+       m.qty_delta,
+       p.qty
+from public.reports r
+join public.pcs p on p.id = r.pc_id
+left join public.maintenance_histories m on m.report_id = r.id
+where r.id = '<id-tiket>';
+```
+
+Untuk tiket barang, ganti join `pcs` dengan `supporting_items` dan kolom `p.codename` dengan `p.name`.
+
+### Jadwal Senin 7 Desember
+
+| Waktu | Agenda |
+|---|---|
+| 09.00–09.15 | U0 prasyarat + `flutter test` |
+| 09.15–09.35 | U1 jalankan mobile, signup/login |
+| 09.35–09.45 | U2 buat tiket dan catat id |
+| 09.45–09.55 | U3 Periksa |
+| 09.55–10.05 | U4 Setujui |
+| 10.05–10.15 | U5 Selesaikan |
+| 10.15–10.25 | U6 verifikasi silang + query |
+| 10.25–10.45 | U7 uji negatif (termasuk offline Android) |
+| 10.45–11.05 | U8 data demo |
+| 11.05–11.25 | U9 screenshot, dokumentasi, commit, push |
+| 11.25–12.00 | Buffer: ulang langkah yang gagal, jangan menambah fitur |
+
+### Aturan pencatatan bukti
+
+- Nama file screenshot: `U3-antrean.png`, `U4-approve.png`, dst. di
+  `docs/uji/2026-12-07/`.
+- Catat id tiket lengkap di catatan sesi; screenshot saja tidak cukup untuk
+  mencocokkan baris DB.
+- Klaim “berhasil” hanya boleh ditulis setelah output query/CI ditempel. Ini
+  pelajaran dari insiden “database kembali seperti seed” yang ternyata menyisakan
+  baris riwayat.
+- Jangan mengubah migration, RPC, RLS, atau `lib/onboarding/` selama sesi uji.
+  Kalau ada bug, catat dulu; perbaikan dilakukan di commit terpisah.
