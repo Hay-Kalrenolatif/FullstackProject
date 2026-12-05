@@ -28,7 +28,7 @@ Seluruh proyek dioperasikan dengan biaya **Rp 0** menggunakan **Supabase Free Pl
 - **Local Cache (Mobile):** Hive CE (baca-saja), `connectivity_plus`
 - **Backend & Database:** Supabase (PostgreSQL, PostgREST, Supabase Auth, PL/pgSQL RPC, `pg_cron` + `pg_net`)
 - **Hosting:** Netlify (Flutter Web Statis)
-- **Testing:** `flutter_test` (36+ *assertions* kontrak model & RPC) + harness uji RLS/HTTP
+- **Testing:** 53 test `flutter_test` — round-trip model & cache Hive, kontrak form admin, perilaku dialog; ditambah harness uji RLS/HTTP di luar repo
 
 ## Fitur Utama
 

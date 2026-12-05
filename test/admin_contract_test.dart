@@ -25,7 +25,8 @@ void main() {
     test('dikosongkan dikirim string kosong, dan itu beda dengan null', () {
       expect(textFieldValue('ada isinya', ''), isEmpty);
       expect(textFieldValue('ada isinya', ''), isNotNull);
-      expect(textFieldValue(null, ''), isNull, reason: 'kolom sudah kosong: jangan kirim apa pun');
+      expect(textFieldValue(null, ''), isNull,
+          reason: 'kolom sudah kosong: jangan kirim apa pun');
     });
 
     test('nilai baru dikirim sudah di-trim', () {
@@ -50,19 +51,42 @@ void main() {
 
   group('statusUntukPerubahan — daftar yang ditawarkan tab Aset', () {
     test('dalam_pengajuan tidak pernah ditawarkan', () {
-      final pilihan = AdminState.statusUntukPerubahan(AssetStatus.baik, pc: true);
+      final pilihan =
+          AdminState.statusUntukPerubahan(AssetStatus.baik, pc: true);
       expect(pilihan, isNot(contains(AssetStatus.dalamPengajuan)));
+    });
+
+    test('himpunan pilihan persis, bukan sekadar tidak memuat satu nilai', () {
+      expect(
+        AdminState.statusUntukPerubahan(AssetStatus.baik, pc: true),
+        [AssetStatus.diperiksa, AssetStatus.rusak, AssetStatus.purnatugas],
+      );
+      expect(
+        AdminState.statusUntukPerubahan(AssetStatus.baik, pc: false),
+        [
+          AssetStatus.diperiksa,
+          AssetStatus.rusak,
+          AssetStatus.habis,
+          AssetStatus.purnatugas
+        ],
+      );
+      expect(
+        AdminState.statusUntukPerubahan(AssetStatus.rusak, pc: true),
+        [AssetStatus.baik, AssetStatus.diperiksa, AssetStatus.purnatugas],
+      );
     });
 
     test('habis bukan pilihan untuk PC (dijaga pcs_status_check)', () {
       final pc = AdminState.statusUntukPerubahan(AssetStatus.baik, pc: true);
-      final barang = AdminState.statusUntukPerubahan(AssetStatus.baik, pc: false);
+      final barang =
+          AdminState.statusUntukPerubahan(AssetStatus.baik, pc: false);
       expect(pc, isNot(contains(AssetStatus.habis)));
       expect(barang, contains(AssetStatus.habis));
     });
 
     test('status sekarang tidak ditawarkan ulang', () {
-      final pilihan = AdminState.statusUntukPerubahan(AssetStatus.rusak, pc: true);
+      final pilihan =
+          AdminState.statusUntukPerubahan(AssetStatus.rusak, pc: true);
       expect(pilihan, isNot(contains(AssetStatus.rusak)));
       expect(pilihan, contains(AssetStatus.baik));
     });
@@ -88,7 +112,8 @@ void main() {
       expect(ago(null), '—');
     });
 
-    test('AdminForm menyimpan nilai per kunci dan nullable menormalkan kosong', () {
+    test('AdminForm menyimpan nilai per kunci dan nullable menormalkan kosong',
+        () {
       final f = AdminForm();
       f.c('notes', initial: '  halo  ');
       expect(f.v('notes'), '  halo  ');
