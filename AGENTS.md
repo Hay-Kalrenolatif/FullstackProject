@@ -590,7 +590,7 @@ where r.id = '<id-tiket>';
 
 Untuk tiket barang, ganti join `pcs` dengan `supporting_items` dan kolom `p.codename` dengan `p.name`.
 
-### Jadwal Senin 7 Desember
+<!-- ### Jadwal Senin 7 Desember
 
 | Waktu | Agenda |
 |---|---|
@@ -616,4 +616,4 @@ Untuk tiket barang, ganti join `pcs` dengan `supporting_items` dan kolom `p.code
   pelajaran dari insiden “database kembali seperti seed” yang ternyata menyisakan
   baris riwayat.
 - Jangan mengubah migration, RPC, RLS, atau `lib/onboarding/` selama sesi uji.
-  Kalau ada bug, catat dulu; perbaikan dilakukan di commit terpisah.
+  Kalau ada bug, catat dulu; perbaikan dilakukan di commit terpisah. -->
