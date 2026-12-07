@@ -490,6 +490,9 @@ ada di `docs/PANDUAN-TES.md`.
   dibuka ulang saat offline, Beranda/Unit PC/Inventaris masih tampil dari cache, tetapi
   tab Pengajuan kosong. Itu keterbatasan yang diketahui, bukan bug sesi uji.
 - **Jangan pakai `SUPABASE_SECRET_KEY`** di `--dart-define`, kode, atau `assets/`.
+- **APK/AAB tidak di-commit.** `dist/` di-gitignore dan CI (`.github/workflows/test.yml`)
+  menolak push bila ada `dist/*`, `*.apk`, atau `*.aab` yang ter-track. Artefak dirilis
+  lewat GitHub Releases, bukan lewat repo.
 - **Jangan membuat data demo dengan INSERT mentah.** Jalur yang sah hanya RPC
   `sibal_report_issue` → `sibal_check_report` → `sibal_approve_report` →
   `sibal_complete_maintenance`, supaya trigger status dan invariant “satu tiket

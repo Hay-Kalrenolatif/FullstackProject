@@ -17,6 +17,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Guard - artefak build tidak boleh ter-track
+        run: |
+          set -euo pipefail
+          bad="$(git ls-files 'dist/*' '*.apk' '*.aab')"
+          if [ -n "$bad" ]; then
+            echo "::error::Artefak build tidak boleh di-commit (unggah ke Releases):"
+            echo "$bad"
+            exit 1
+          fi
+          echo "Tidak ada APK/AAB/dist yang ter-track."
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
