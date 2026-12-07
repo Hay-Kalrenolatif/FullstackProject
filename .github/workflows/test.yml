@@ -37,7 +37,17 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze
+        run: |
+          set +e
+          flutter analyze --no-pub 2>&1 | tee analyze.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            head=$(grep -m1 -E 'error •|warning •|info •' analyze.log || head -n 5 analyze.log)
+            head=${head//'%'/'%25'}
+            head=${head//$'\n'/'%0A'}
+            echo "::error title=flutter analyze::${head:0:900}"
+          fi
+          exit "$code"
 
       - name: Test
         run: flutter test
