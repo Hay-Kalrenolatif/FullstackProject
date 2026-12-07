@@ -2,7 +2,7 @@
 
 ## Stack Teknologi
 - **Flutter Mobile** — frontend pengguna (siswa/pengelola lab).
-- **Hive CE** — cache/local DB di perangkat (`lib/services/hive_database_service.dart`).
+- **Hive CE** — cache baca-saja di perangkat (`lib/services/local_cache.dart`; box generik, tanpa adapter).
 - **Supabase (PostgreSQL)** — cloud DB, sumber kebenaran data. Plan **Free**; database ini
   dipakai untuk tes dan demo tugas, jadi seluruh rencana harus tetap di Rp 0.
 - **Flutter Web** — panel admin, **satu package yang sama** dengan target build terpisah
@@ -59,9 +59,22 @@ Tabel: `labs`, `profiles`, `pcs`, `supporting_items`, `reports`, `report_witness
 Sisi mobile fokus pada kecepatan akses via lokal (cache), deteksi koneksi, dan pembatasan fitur saat offline.
 
 ### Langkah 1: Hive CE sebagai cache lokal
-- **Online:** fetch dari Supabase (`pcs`, `supporting_items`, `maintenance_histories`,
-  `announcements`, `v_lab_stats`), lalu **overwrite** hasilnya ke Box Hive CE.
-- **Offline:** tidak ada request ke cloud. Aplikasi 100% membaca data terakhir dari Box Hive CE.
+- **Online:** `AppState.refresh()` fetch `labs`, `pcs`, `supporting_items`,
+  `maintenance_histories` (60 terbaru), `announcements`, `v_lab_stats`, dan `myReports`,
+  lalu **overwrite** box cache — kecuali `myReports`.
+- **Offline:** `refresh()` tidak mengirim request (kecuali web, lihat Bagian 9).
+  Halaman yang punya padanan cache — Beranda, Unit PC, Inventaris, aktivitas — membaca
+  salinan terakhir Box Hive CE. **Pengajuan Saya tidak di-cache**: selama aplikasi masih
+  terbuka daftar di memori tetap tampil, tetapi setelah aplikasi dibuka ulang daftar itu
+  kosong.
+- **Cold start offline tidak sampai ke shell.** `main.dart` memulihkan sesi lalu membaca ulang
+  profil dari cloud (`AuthService.requireProfile`). Bila bacaan itu gagal (offline), kode
+  memanggil `AuthService.signOut()`, padahal `signOut()` juga menembak `/auth/v1/logout`:
+  SDK melempar `AuthRetryableFetchException` (statusCode `null`) dan exception itu keluar dari
+  `main()` sebelum `runApp`. Sesi lokal sudah dihapus lebih dulu, jadi pembukaan berikutnya
+  mendarat di login. Cache hanya berguna bila sesi sudah aktif sebelum koneksi hilang
+  (mis. login dulu, baru airplane mode). Ini bug yang diketahui — catat, jangan diperbaiki
+  di sesi uji.
 - Yang di-cache hanya **baca**. Tidak ada antrean tulis offline: pengajuan butuh koneksi.
 
 ### Langkah 2: Deteksi koneksi jaringan
@@ -69,14 +82,18 @@ Pakai package seperti `connectivity_plus` untuk memantau status internet real-ti
 
 ### Langkah 3: Aturan status offline pada UI/UX
 - **Offline terdeteksi:**
-  - Tampilkan card alert / banner di atas layar, contoh: *"Anda sedang offline. Menampilkan data terakhir. Pengajuan dinonaktifkan."*
-  - Kunci (disable) atau sembunyikan tombol/form **"Ajukan Perubahan"**.
+  - Tampilkan banner di atas layar: *"Anda sedang offline. Menampilkan data terakhir
+    (<waktu sinkron>). Pengajuan dinonaktifkan."* (`lib/widgets/sync_banner.dart`).
+  - Kunci tombol **"Ajukan Kerusakan"** — labelnya berubah menjadi
+    **"Butuh koneksi untuk melapor"** (`lib/pages/pc_management_page.dart`), dan sheet
+    pengajuan menjelaskan bahwa pengajuan tidak bisa diantrekan.
 - **Online terdeteksi:**
   - Hilangkan banner dan buka kembali tombol pengajuan.
 
 ### Langkah 4: Alur pengiriman pengajuan (saat online)
-Pengguna **tidak pernah menulis tabel** lewat SDK. Saat tombol "Laporkan Kerusakan" ditekan,
-panggil `supabase.rpc('sibal_report_issue', {...})`. Function itu memutuskan tiket baru atau
+Pengguna **tidak pernah menulis tabel** lewat SDK. Saat tombol "Ajukan Kerusakan" ditekan
+(sheet yang terbuka berjudul "Laporkan Kerusakan"), panggil
+`supabase.rpc('sibal_report_issue', {...})`. Function itu memutuskan tiket baru atau
 konfirmasi atas tiket yang sudah terbuka, dan memindahkan status aset ke `dalam_pengajuan`.
 Klien tidak punya hak INSERT/UPDATE di `pcs`, `supporting_items`, `reports`, maupun `labs`.
 
@@ -88,15 +105,20 @@ Klien tidak punya hak INSERT/UPDATE di `pcs`, `supporting_items`, `reports`, mau
 | `lib/core/app_bootstrap.dart` | `Supabase.initialize` untuk kedua shell |
 | `lib/models/asset_enums.dart` | domain enum dengan `wire` (label Postgres) + `label` (UI) |
 | `lib/models/{row,assets,tickets,people}.dart` | pembaca baris toleran + kelas domain + `toJson` untuk cache |
-| `lib/services/auth_service.dart` | login/signup/pemulihan sesi, pesan error diterjemahkan |
-| `lib/services/supabase_repository.dart` | **satu-satunya** tempat menyentuh cloud: baca PostgREST, tulis RPC |
+| `lib/services/auth_service.dart` | login/signup/pemulihan sesi, baca/update `profiles` milik sendiri, pesan error diterjemahkan |
+| `lib/services/supabase_repository.dart` | jalur utama data bisnis: baca PostgREST, tulis RPC. Bukan satu-satunya file yang menyentuh cloud — lihat `auth_service.dart` |
 | `lib/services/local_cache.dart` | Box Hive baca-saja, overwrite penuh saat sinkron |
 | `lib/services/connectivity_service.dart` | `ValueNotifier<bool> online` (non-web) |
 | `lib/state/app_state.dart` | daftar + keadaan muat, refresh, fallback cache, submitReport |
-| `lib/pages/*.dart`, `lib/widgets/*.dart` | Beranda, PC, Pendukung, Log, Pengajuan Saya, Profil + sheet pengajuan |
+| `lib/pages/*.dart`, `lib/widgets/*.dart` | 5 tab: Beranda (`summary_page`), Unit PC (`pc_management_page`), Inventaris (`support_inventory_page`), Pengajuan (`my_reports_page`), Akun (`profile_page`), plus `login_page` dan sheet pengajuan (`report_sheet`) |
 
 `lib/services/hive_database_service.dart` dan model `PCItem`/`SupportItem`/`RepairLog`
 **sudah dihapus** — sumber kebenaran sekarang cloud, cache lewat `local_cache.dart`.
+
+Catatan struktur: `auth_service.dart` juga menembak cloud langsung untuk membaca dan
+memperbarui `profiles` serta memanggil Auth API. `supabase_repository.dart` masih
+menyisakan `updateOwnProfile` yang tidak dipakai; jalur yang dipakai halaman profil
+adalah `AuthService.updateOwnProfile`.
 
 ---
 
@@ -123,13 +145,13 @@ Admin **tidak** memakai cache Hive: panel yang menampilkan data basi adalah pane
 menyetujui tiket berdasarkan kenyataan yang salah. Kedua target hanya boleh menggendong
 `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY` (lewat `--dart-define`).
 
-### Langkah 0 — RPC tulis untuk admin (`0006_admin_rpc.sql`, SELESAI & terverifikasi)
+### Langkah 0 — RPC tulis untuk admin (`0006_admin_rpc.sql`, sudah ada di repo)
 
 `authenticated` hanya punya SELECT atas tabel bisnis (`0002` §3) plus UPDATE tiga kolom
 miliknya sendiri di `profiles`. Tanpa empat function berikut, panel web tidak punya jalur sama
-sekali untuk Broadcast dan untuk mengoreksi kolom deskriptif aset. Semuanya sudah dibuat,
-di-apply, dan diuji 44 assertion lewat jalur klien sungguhan (`set role authenticated` +
-`request.jwt.claim.sub`, bukan role `postgres`):
+sekali untuk Broadcast dan untuk mengoreksi kolom deskriptif aset. Semuanya ada di migration.
+44 assertion terakhir adalah catatan harness eksternal, bukan test di repo ini; harness itu
+memakai `set role authenticated` + `request.jwt.claim.sub`, bukan role `postgres`:
 
 - `sibal_update_pc(p_pc_id, p_processor, p_ram, p_storage, p_gpu, p_mouse_spec, p_keyboard_spec, p_location, p_notes, p_operator_email)`
 - `sibal_update_supporting_item(p_supporting_item_id, p_name, p_category, p_specifications, p_unit, p_location, p_notes, p_qty, p_reason, p_operator_email)`
@@ -157,9 +179,9 @@ authenticated`: itu membuka jalur tulis tanpa jejak dan menghapus seluruh alasan
 
 | Tab | Baca | Aksi (RPC) |
 | --- | --- | --- |
-| Antrean | `reports` join `labs`/`pcs`/`supporting_items`, filter `status in ('menunggu','diperiksa')`, urut `severity` lalu `created_at` | `sibal_check_report` · `sibal_approve_report` · `sibal_reject_report` |
+| Antrean | `reports` join `labs`/`pcs`/`supporting_items`, filter terbuka `status in ('menunggu','diperiksa','diproses')`, urut `severity` lalu `created_at` | `sibal_check_report` · `sibal_approve_report` · `sibal_reject_report` |
 | Aset | `pcs`, `supporting_items` (admin juga melihat `is_active = false`) | `sibal_update_pc` · `sibal_update_supporting_item` · `sibal_set_asset_status` |
-| Riwayat | `maintenance_histories` join `reports` | `sibal_complete_maintenance` · `sibal_reopen_report` |
+| Riwayat | `maintenance_histories` (tiket dicari di klien dari `reports`, bukan SQL join) | `sibal_complete_maintenance` · `sibal_reopen_report` · `sibal_create_maintenance` · `sibal_update_maintenance` · `sibal_delete_maintenance` |
 | Broadcast | `announcements` | `sibal_upsert_announcement` · `sibal_delete_announcement` |
 | Pengguna | `public.profiles` | `sibal_set_user_role` · `sibal_set_user_active` |
 | Dashboard | `v_lab_stats` + hitungan antrean | — |
@@ -174,13 +196,14 @@ dan aman karena approve memakai ulang pekerjaan `tertunda` milik tiket itu.
 
 ```
 lib/admin_main.dart          entrypoint panel (bootstrap → sesi → shell/login)
-lib/admin/admin_shell.dart   sidebar enam tab + layar "Anda bukan admin"
+lib/admin/admin_shell.dart   sidebar enam tab + layar "Akun ini bukan admin"
 lib/admin/admin_login.dart   login username/password, tanpa jalur daftar
 lib/admin/admin_state.dart   keadaan data panel; TIDAK mengimpor Hive/AppState
 lib/admin/dashboard_page.dart  KPI + tabel v_lab_stats + antrean teratas + pekerjaan terbuka
 lib/admin/queue_page.dart    Periksa / Setujui / Tolak / Buka lagi + detail tiket
 lib/admin/assets_page.dart   koreksi PC & barang, ubah status, penyesuaian stok
 lib/admin/history_page.dart  Selesaikan pekerjaan (delta stok) + buka lagi tiket
+                              + tambah/ubah/hapus riwayat mandiri (0009)
 lib/admin/broadcast_page.dart buat / ubah / terbit-tarik / hapus pengumuman
 lib/admin/users_page.dart    angkat-turunkan peran, aktif-nonaktif akun
 lib/admin/widgets/admin_ui.dart  AdminPage, AdminTable, AdminButton, KpiCard, AdminEmpty,
@@ -188,16 +211,17 @@ lib/admin/widgets/admin_ui.dart  AdminPage, AdminTable, AdminButton, KpiCard, Ad
                                  textFieldValue, qtyIfChanged
 ```
 
-Yang sudah terbukti: `flutter analyze` bersih, **36 assertion** lolos (14 di antaranya
-`test/admin_contract_test.dart` menguji konvensi `null`/`''`, stok absolut, dan daftar
-status yang boleh dipilih), dan `flutter build web -t lib/admin_main.dart` berhasil
-(41 MB di `build/web`). Artefak hasil build pernah diboot di browser tanpa `--dart-define`
-dan hanya menampilkan layar "konfigurasi belum lengkap" — itu jalur yang benar, dan
-konsolnya bersih.
+Yang sudah terbukti: `flutter analyze` bersih, **53 test** lolos (`cloud_model_test` 29,
+`admin_contract_test` 15 — termasuk konvensi `null`/`''`, stok absolut, dan daftar status
+yang boleh dipilih — `local_cache_test` 5, `admin_dialog_test` 4), dan
+`flutter build web -t lib/admin_main.dart` berhasil (~41.9 MB di `build/web`). Artefak
+hasil build pernah diboot di browser tanpa `--dart-define` dan hanya menampilkan layar
+"konfigurasi belum lengkap" — itu jalur yang benar, dan konsolnya bersih.
 
 Yang **belum** terbukti: panel dijalankan dengan kredensial nyata dan satu siklus aksi
-admin (report → check → approve → complete) diklik lewat UI. Kontraknya sendiri sudah
-teruji 19 assertion lewat HTTP (`restclient.js`), tapi bukan dari widget.
+admin (report → check → approve → complete) diklik lewat UI. Harness HTTP yang dulu
+dipakai (`restclient.js`) tidak ada di repo ini, jadi klaim 19/19 adalah catatan
+eksternal, bukan test yang bisa dijalankan dari proyek.
 
 Tiga keputusan bentuk yang diambil saat menulis panel, supaya tidak "ditemukan ulang"
 nanti:
@@ -224,7 +248,7 @@ nanti:
   dashboard Supabase → Authentication → Add user.
 - `status` aset dan `qty` tidak masuk form edit bebas; `target_kind` adalah generated column dan
   jangan pernah masuk daftar kolom INSERT/UPDATE.
-- Layar "Anda bukan admin" untuk pengguna non-admin hanyalah kosmetik; penegaknya `resolve_admin`
+- Layar "Akun ini bukan admin" untuk pengguna non-admin hanyalah kosmetik; penegaknya `resolve_admin`
   + RLS + privilege, dan itu harus tetap diuji dengan akun `user`.
 
 ### Empat jebakan SDK yang baru terbukti saat aplikasi dijalankan
@@ -271,7 +295,7 @@ tanda tangan baru tidak terlihat oleh `/rest/v1/rpc/...`.
 
 ## Bagian 4 — Alur Sinkronisasi Data Akhir (Data Lifecycle)
 
-1. Perubahan data di cloud terjadi karena 2 hal: **pengajuan disetujui admin** atau **admin mengubah langsung via panel admin** (dua-duanya lewat RPC, tidak ada jalur ketiga).
+1. Perubahan data di cloud terjadi lewat RPC: **pengajuan disetujui admin**, **admin mengubah langsung via panel admin**, atau **admin mencatat/mengubah/menghapus riwayat mandiri** (0009; bisa menggeser stok). Tidak ada jalur tulis langsung dari klien ke tabel bisnis.
 2. Begitu data master berubah, aplikasi Flutter yang online menerima data termutakhir pada request/fetch berikutnya.
 3. Flutter menyimpan data baru tersebut ke Hive CE.
 4. Ketika perangkat offline, data di Hive CE yang menjadi penyelamat agar pengguna tetap melihat data terbaru sebelum kehilangan koneksi.
@@ -282,11 +306,10 @@ tanda tangan baru tidak terlihat oleh `/rest/v1/rpc/...`.
 
 Aturan ini hasil pembahasan desain dan tidak boleh dilanggar saat implementasi.
 
-- **Hive CE berhenti menjadi sumber kebenaran.** Box Hive hanya cache: write lokal seperti
-  `togglePCStatus` (dipakai di `lib/pages/pc_management_page.dart:472-486`) dan `updateSupportQty`
-  (`lib/services/hive_database_service.dart:206`) harus digantikan panggilan `sibal_report_issue`.
-  Seed lokal `_seedInitialDataIfNeeded` (`lib/services/hive_database_service.dart:41`) dihapus;
-  seed yang sah ada di `supabase/migrations/0003_seed.sql`.
+- **Hive CE berhenti menjadi sumber kebenaran — sudah selesai.** Write lokal lama
+  (`togglePCStatus`, `updateSupportQty`) dan seed `_seedInitialDataIfNeeded` sudah tidak ada;
+  `lib/services/hive_database_service.dart` dihapus. Box Hive hanya cache baca di
+  `local_cache.dart`; satu-satunya seed ada di `supabase/migrations/0003_seed.sql`.
 - **Approve atomik — sudah diimplementasikan sebagai satu function.** `sibal_approve_report` dan
   `sibal_complete_maintenance` masing-masing satu transaksi: status tiket, status aset, stok, dan
   baris riwayat berubah bersama atau tidak sama sekali. Jangan pernah mengembalikan pola
@@ -326,9 +349,11 @@ Aturan ini hasil pembahasan desain dan tidak boleh dilanggar saat implementasi.
 
 ## Bagian 6 — Status Pengerjaan
 
-- **Database sudah berdiri dan terverifikasi.** Project Supabase region `ap-southeast-1`
-  (ref & connection string ada di `.env`, tidak di-commit). `0001`–`0006` sudah di-apply lewat
-  `supabase db push --remote`. Verifikasi 45 tes alur kerja + 22 tes berbentuk panggilan Retool
+- **Database sudah berdiri dan terverifikasi (catatan harness eksternal).** Project Supabase
+  region `ap-southeast-1` (ref & connection string ada di `.env`, tidak di-commit). Repo berisi
+  migration `0001`–`0009`. Catatan lama menyebut `0001`–`0007` sudah di-apply; status
+  `0008`/`0009` tidak tercatat, jadi cek di project sebelum demo (0009 dipakai tab Riwayat). Verifikasi
+  45 tes alur kerja + 22 tes berbentuk panggilan Retool
   (sudah tidak dipakai, tetap relevan sebagai uji tanda tangan RPC) + **44 tes `0006` lewat jalur
   klien `authenticated`**: RLS untuk `authenticated` dan `anon`, penolakan eskalasi hak, alur
   report → check → approve → complete, anti-double-approve, satu tiket terbuka per aset, pemulihan
@@ -338,9 +363,10 @@ Aturan ini hasil pembahasan desain dan tidak boleh dilanggar saat implementasi.
   meninggalkan sisa: satu baris `maintenance_histories` dari smoke test sesi sebelumnya, dan
   harness `verify.js` yang selalu menyisakan satu riwayat yatim. Penyebabnya struktural:
   `performed_by ... on delete set null` membuat baris riwayat kehilangan kaitannya begitu pengguna
-  tes dihapus, sehingga cleanup berbasis id pengguna tidak lagi menjangkaunya. Harness sekarang
-  menyapu `performed_by_name like 'Verif %'` lebih dulu dan membandingkan `qty` total terhadap seed
-  (9); dijalankan dua kali berturut-turut, keduanya berakhir persis seperti seed
+  tes dihapus, sehingga cleanup berbasis id pengguna tidak lagi menjangkaunya. Pembersih itu
+  (harness eksternal, **tidak ada di repo ini**) lalu diubah agar menyapu
+  `performed_by_name like 'Verif %'` lebih dulu dan membandingkan `qty` total terhadap seed (9);
+  saat terakhir dijalankan dua kali berturut-turut, keduanya berakhir persis seperti seed
   (`reports=0, histories=0, announcements=1, profiles=2`). Pelajaran tambahan: klaim kebersihan
   data harus berupa assertion, bukan asumsi.
 - **Dua cacat nyata ditemukan hanya karena dijalankan.** `sibal_report_issue` selalu gagal 42702
@@ -349,42 +375,42 @@ Aturan ini hasil pembahasan desain dan tidak boleh dilanggar saat implementasi.
   enum-nya `'pelengkapan'`, typo yang hanya muncul saat dieksekusi. Pelajarannya tetap sama:
   jangan anggap SQL selesai sebelum dieksekusi.
 - **Fondasi + halaman mobile sudah ditulis dan lolos periksa statis.** `flutter analyze` bersih,
-  `flutter test` 22 assertion lolos (`test/cloud_model_test.dart`: konvensi login, domain enum,
-  round-trip `fromRow ↔ toJson` yang menjaga jalur cache, decoding balasan RPC). Struktur berkas
-  didaftar di Bagian 2. Yang **belum terbukti** adalah jalan di perangkat: `flutter run` dengan
-  `--dart-define` belum pernah dijalankan, dan uji kontrak lewat HTTP (`restclient.js`) masih
-  berhenti di setelan dashboard (lihat butir berikutnya).
+  `flutter test` 53 test lolos (`cloud_model_test` 29, `admin_contract_test` 15,
+  `local_cache_test` 5, `admin_dialog_test` 4) — cakupan 45.9%. Struktur berkas didaftar di
+  Bagian 2. Yang **belum terbukti** adalah jalan di perangkat: `flutter run` dengan
+  `--dart-define` belum pernah dijalankan. Harness HTTP (`restclient.js`) yang dulu dipakai
+  untuk uji kontrak tidak ada di repo ini; klaim 19/19 hanya catatan eksternal.
 - **Dua penemuan dari percobaan nyata di Auth:** (1) domain sintetis `.invalid` ditolak
   `email_address_invalid` saat signup → ditutup dengan `0007_email_domain.sql` dan akun `botan`
   dipindahkan lewat Admin API; (2) `mailer_autoconfirm = false` (Confirm email masih **ON**) membuat
   setiap signup mencoba mengirim surat lalu kena `over_email_send_rate_limit`. Matikan di
   dashboard → Authentication → Sign In / Providers → Email → **Confirm email** sebelum jalur
   pendaftaran mandiri bisa dipakai.
-- **Retool ditinggalkan** (lihat Bagian 3). Koneksi pooler-nya sudah teruji dari mesin ini dan
-  setelan SSL-nya sudah terpetakan (`*.pooler.supabase.com` ← `Supabase Root 2021 CA`), tapi
-  panduan `docs/retool-admin-panduan.md` sekarang **superseded** — dipertahankan hanya sebagai
-  catatan bila jalur itu dipakai lagi.
+- **Retool ditinggalkan** (lihat Bagian 3). Koneksi pooler dan setelan SSL-nya pernah diuji,
+  tetapi panduan `docs/retool-admin-panduan.md` **tidak ada lagi di repo**; kalau catatan itu
+  dibutuhkan, ambil dari riwayat git.
 - **Belum dikerjakan:** (a) menjalankan mobile di perangkat/emulator dengan `--dart-define`;
   (b) **verifikasi panel admin di browser dengan kredensial nyata** — kodenya sudah ditulis,
-  analyze bersih, build web berhasil, 14 assertion kontrak lolos; yang tersisa menjalankan
+  analyze bersih, build web berhasil, 15 test kontrak lolos; yang tersisa menjalankan
   satu siklus report → check → approve → complete lewat UI;
   (c) unggah foto bukti ke Storage (`evidence_paths` sudah ada di skema dan RPC,
-  UI-nya sengaja belum, di mobile maupun panel); (d) **revisi UI mobile** mengikuti mockup di
-  `docs/design/` (lihat Bagian 7) — lapisan presentasi saja, fondasi data tidak berubah.
-  Yang sudah: uji kontrak HTTP `restclient.js` hijau 19/19 lewat jalur klien sungguhan.
+  UI-nya sengaja belum, di mobile maupun panel); (d) revisi UI mobile mengikuti screenshot
+  di `docs/interface/` (lihat Bagian 7) — lapisan presentasi saja, fondasi data tidak berubah.
 - **Urutan kerja yang disepakati**: setup → migration → seed → panel admin → mobile → uji.
   Urutannya dibalik di tengah (user, 2026-11-03): fondasi + halaman mobile lebih dulu, karena
   keduanya memakai `supabase_repository.dart` yang sama dan panel admin tinggal menambah
-  enam halaman di atas fondasi yang sudah terbukti. **Selesai:** setup, migration `0001`–`0007`,
-  seed, fondasi klien, halaman mobile, panel admin (kode + kontrak teruji). **Berikutnya:**
+  enam halaman di atas fondasi yang sudah terbukti. **Selesai (repo):** setup, migration
+  `0001`–`0009`, seed, fondasi klien, halaman mobile, panel admin (kode + kontrak teruji).
+  **Berikutnya:**
   menjalankan kedua target dengan `--dart-define` nyata dan menguji satu siklus penuh lewat UI,
   lalu revisi tampilan mobile. Yang masih tertunda dari Langkah 0 plan lama
   adalah uji `Test-NetConnection aws-0-ap-southeast-1.pooler.supabase.com -Port 5432` **dari
   perangkat di lab** — yang terverifikasi sejauh ini hanya egress mesin pengembangan.
-- **Database live saat ini kosong untuk demo.** `0003_seed.sql` hanya mengisi `labs`, `pcs`,
+- **Data demo belum ada di database live.** `0003_seed.sql` hanya mengisi `labs`, `pcs`,
   `supporting_items`, dan satu `announcements`; setelah harness pembersih dijalankan,
-  `reports = 0` dan `maintenance_histories = 0`. Terbukti lewat `panel_probe.js` (18 assertion
-  baca, semuanya lolos — termasuk embed `report_witness(user_id)` dan urutan `severity.desc`).
+  `reports = 0` dan `maintenance_histories = 0` (catatan terakhir; isi tabel tidak bisa
+  diperiksa dari repo). `panel_probe.js` yang dulu
+  dipakai untuk memeriksa bacaan tidak ada di repo; 18 assertion-nya adalah catatan eksternal.
   Konsekuensinya panel Antrean/Riwayat dan Beranda mobile tampil kosong. Perlu
   `supabase/seed_demo.sql` terpisah yang diisi **lewat RPC** (`sibal_report_issue` →
   `sibal_check_report` → `sibal_approve_report` → `sibal_complete_maintenance`) supaya
@@ -397,57 +423,60 @@ Aturan ini hasil pembahasan desain dan tidak boleh dilanggar saat implementasi.
 
 ---
 
-## Bagian 7 — Mockup UI mobile (acuan revisi tampilan)
+## Bagian 7 — Aset UI (screenshot acuan)
 
-Mockup HTML+PNG dari user (2026-11-05) disimpan di **`docs/design/`** (salinan dari
-`D:\assets uiux`): lima layar (`dashboard_sibal_lab`, `unit_pc_sibal_lab`, `inventaris_sibal_lab`,
-`pengajuan_riwayat_sibal`, `akun_sibal_lab`) + design system `smart_lab_interface/DESIGN.md`.
-Analisis selisih terhadap kode sekarang ada di **`docs/design/PETA-REVISI-UI.md`** — baca itu
-sebelum menyentuh lapisan presentasi; dokumen tersebut memuat peta token warna, pemetaan tab
-(mockup **5 tab**, shell sekarang 6), komponen baru yang harus dibuat, dan daftar nilai mockup
-yang **tidak punya kolom** di skema (kapasitas/foto lab, uptime, estimasi selesai, garansi, nomor
-telepon, kategori masalah) sehingga tidak boleh dipalsukan di UI.
+Screenshot dari user (2026-11-05) sekarang ada di **`docs/interface/`**:
 
-Tiga hal yang mengikat saat revisi: (1) mockup adalah acuan **tampilan**, skema Supabase tetap
-acuan **data** — nama lab, id tiket, dan semua hitungan harus berasal dari query; (2) revisi ini
-murni presentasi, tidak mengubah RPC, RLS, alur approval, maupun `lib/onboarding/`;
-(3) palet baru meninggalkan hijau-arang lama (`#0A0F0B`/`#151B17`) ke arang cyan
-(`#0F141A`/`#182326`) dengan mint `#58E2C2`, lime `#C1D045`, lilac `#C084FC`, amber `#F59E0B`,
-dan font **Inter** yang belum dibundel.
+- `mobile/`: `beranda.jpeg`, `datapc.jpeg`, `inventaris.jpeg`,
+  `pengajuanKerusakan.jpeg`, `akun.jpeg` — lima layar: empat sepadan tab shell
+  (Beranda, Unit PC, Inventaris, Akun) dan satu sheet pengajuan.
+- `web/`: `Dashboard.png`, `antreanlaporan.png`, `kelolaAset.png`,
+  `riwayatPemeliharaan.png`, `pengumuman.png`, `kelolaPengguna.png` — enam tab panel admin.
+
+Tidak ada lagi mockup HTML, `DESIGN.md`, atau `docs/design/PETA-REVISI-UI.md`; semuanya
+dihapus di commit `c2a2a5e`. Yang tersisa hanya gambar, jadi dokumen itu tidak bisa dipakai
+sebagai spesifikasi komponen. Kalau butuh peta revisi, susun ulang dari screenshot + kode
+`lib/pages/` dan `lib/widgets/`.
+
+Tiga hal yang mengikat saat memakai screenshot: (1) screenshot adalah acuan **tampilan**,
+skema Supabase tetap acuan **data** — nama lab, id tiket, dan semua hitungan harus berasal
+dari query; (2) revisi tampilan tidak boleh mengubah RPC, RLS, alur approval, maupun
+`lib/onboarding/`; (3) palet yang benar-benar dipakai ada di `lib/theme.dart`: kanvas
+`#0E0E10`, kartu `#1A1A1D`, mint `#58E2C2`, lime `#C1D045`, lilac `#C084FC`, amber
+`#F59E0B`. Font **Inter sudah dibundel** (`assets/fonts/Inter-400/500/600/700.ttf`,
+`pubspec.yaml`), bukan lagi pekerjaan tertunda.
+
+Nilai yang tampil di screenshot tetapi tidak punya kolom di skema — kapasitas/foto lab,
+uptime, estimasi selesai, garansi, nomor telepon, kategori masalah — tidak boleh dipalsukan
+di UI.
 
 ---
 
 ## Bagian 8 — Diagram perancangan (UML/ERD)
 
-Diagram yang disiapkan user (2026-11-05) disimpan di **`docs/perancangan/`**: enam PNG
-(`png/`) + sumber Mermaid (`.mmd`). **Ketujuh `.mmd` sudah dikoreksi** sehingga sekarang
-selaras dengan migration `0001`–`0007` dan kode `lib/` — boleh dipakai sebagai spesifikasi
-dan bisa dirender ulang (`npx -y @mermaid-js/mermaid-cli -i erd.mmd -o ERD.png -b dark -s 2`).
-PNG-nya masih render versi lama, jadi jangan memverifikasi kolom dari gambar.
-`activity_d.png` tidak punya sumber sama sekali.
+Diagram dari user (2026-11-05) ada di **`docs/Perancangan UML/`**: hasil draw.io berupa PNG
+(`class_diagram`, `use_case`, `activityD/`, `sequence/`, `sequenceD/`) dan `skenario_uc.docx`.
+**Tidak ada sumber Mermaid (`.mmd`) di repo**, dan `docs/perancangan/` beserta
+`CATATAN-REKONSILIASI.md` sudah dihapus di commit `d294f46`. Artinya diagram tidak bisa
+dirender ulang dari teks dan tidak bisa di-diff; yang ada hanya gambar.
 
-Yang mengikat tetap `supabase/migrations/0001`–`0007` dan kode di `lib/`. Riwayat
-"apa yang dulu salah dan kenapa diperbaiki" didaftarkan di
-**`docs/perancangan/CATATAN-REKONSILIASI.md`** — baca itu sebelum mengubah diagram atau
-memakainya di laporan. Empat koreksi yang sudah diterapkan: (a) ERD dilengkapi
-`report_witness`, `announcements`, `qty`/`unit`, `severity`, `prev_asset_status`, `is_active`,
-dan view `v_lab_stats`, dengan `USERS` diganti `profiles`; (b) sequence diagram tidak lagi
-menunjukkan **dua langkah tulis** (`INSERT reports` lalu `UPDATE status aset`) yang dilarang —
-realitanya satu RPC atomik; (c) kosakata status memakai nilai wire nyata
-`menunggu/diperiksa/diproses/selesai/ditolak/batal` dan aset kembali `baik` (bukan `selesai`);
-(d) class diagram tidak lagi memuat `InventoryRepository.createPC/deletePC` dan
-`AuthService.createUser/deleteUser` yang tidak ada di klien, dan kini memuat
-`LocalCache` + `ConnectivityService` + `AppState`.
+Yang mengikat tetap `supabase/migrations/0001`–`0009` dan kode di `lib/`. Sebelum memakai
+diagram di laporan, verifikasi ulang kolom/relasi/urutan tulis terhadap migration dan
+repository — jangan menjadikan PNG lama sebagai bukti skema. Kalau diagram perlu diperbarui,
+buat sumber baru (draw.io atau Mermaid) dan simpan bersama PNG-nya.
 
 ---
 
 ## Bagian 9 — Tugas uji & demo, Senin 7 Desember 2026
 
-Status per 5 Desember 2026: `flutter test` **53/53 lolos**, `flutter analyze` bersih,
-coverage 45.9%, Supabase `auth/v1/health` OK, dan `mailer_autoconfirm = true`
-(Confirm email OFF). Yang masih terbuka: **satu siklus admin lewat UI dengan kredensial
+Status yang bisa diverifikasi dari repo per 7 Desember 2026: `flutter test` **53/53 lolos**
+(29 `cloud_model_test`, 15 `admin_contract_test`, 5 `local_cache_test`, 4
+`admin_dialog_test`), `flutter analyze` bersih, coverage 45.9%. Status Supabase
+(`auth/v1/health`, `mailer_autoconfirm`) adalah pengecekan runtime, bukan fakta yang bisa
+dibuktikan dari repo. Yang masih terbuka: **satu siklus admin lewat UI dengan kredensial
 nyata**, bukti tangkapan layar, serta data demo (`reports = 0`, `maintenance_histories = 0`).
-Sesi Senin ini menutup ketiganya tanpa mengubah skema.
+Sesi Senin ini menutup ketiganya tanpa mengubah skema. Panduan langkah-per-langkah
+ada di `docs/PANDUAN-TES.md`.
 
 ### Batasan yang harus diingat sebelum mulai
 
@@ -456,6 +485,10 @@ Sesi Senin ini menutup ketiganya tanpa mengubah skema.
   Konsekuensinya Chrome tidak menampilkan banner offline dan tombol tetap aktif;
   kegagalan request muncul sebagai pesan mentah (mis. `Received an empty response
   with status code 404` dari GoTrue). Itu **bukan bug** yang perlu diperbaiki di sesi uji.
+- **Cache mobile tidak memuat tiket pribadi.** `CacheKind` hanya menyimpan `labs`, `pcs`,
+  `support`, `jobs`, `announcements`, `stats`; `myReports` tidak ikut. Setelah aplikasi
+  dibuka ulang saat offline, Beranda/Unit PC/Inventaris masih tampil dari cache, tetapi
+  tab Pengajuan kosong. Itu keterbatasan yang diketahui, bukan bug sesi uji.
 - **Jangan pakai `SUPABASE_SECRET_KEY`** di `--dart-define`, kode, atau `assets/`.
 - **Jangan membuat data demo dengan INSERT mentah.** Jalur yang sah hanya RPC
   `sibal_report_issue` → `sibal_check_report` → `sibal_approve_report` →
@@ -485,7 +518,7 @@ Sesi dianggap selesai hanya bila semua ini ada:
 |---|---|---|---|---|---|
 | **U0** | Cek prasyarat | DB pause dan Confirm email adalah dua kegagalan demo yang paling mahal; keduanya bisa dicek tanpa membuka dashboard | `Invoke-RestMethod "$($cfg.SUPABASE_URL)/auth/v1/health" -Headers @{apikey=$cfg.SUPABASE_PUBLISHABLE_KEY}`; cek `/auth/v1/settings` → `mailer_autoconfirm`; `flutter devices`; `flutter test` | health 200, `mailer_autoconfirm=true`, 53 test lolos, emulator muncul | 15 m |
 | **U1** | Jalankan mobile Android | Target produksi mobile, bukan Chrome; Hive/connectivity hanya berjalan di sini | `flutter emulators --launch Pixel_7`; `flutter run -d <id> --dart-define=...`; signup satu akun `user` baru; login | Aplikasi terbuka, sesi langsung aktif tanpa email, data Lab/PC tampil | 20 m |
-| **U2** | Buat tiket dari mobile | Titik awal siklus; membuktikan RPC `sibal_report_issue` dan status aset `dalam_pengajuan` | Tab Unit PC → pilih PC → **Laporkan Kerusakan** → isi keluhan + severity → kirim; ulangi sekali pada aset yang sama | Tiket `menunggu` di Pengajuan Saya; aset `dalam_pengajuan`; percobaan kedua mengembalikan `reused = true`, bukan tiket baru; catat 8 karakter id | 10 m |
+| **U2** | Buat tiket dari mobile | Titik awal siklus; membuktikan RPC `sibal_report_issue` dan status aset `dalam_pengajuan` | Tab Unit PC → pilih PC → **Ajukan Kerusakan** (sheet "Laporkan Kerusakan") → isi keluhan + severity → kirim; ulangi sekali pada aset yang sama | Tiket `menunggu` di Pengajuan Saya; aset `dalam_pengajuan`; percobaan kedua mengembalikan `reused = true`, bukan tiket baru; catat 8 karakter id | 10 m |
 | **U3** | Admin **Periksa** | Membuktikan tiket masuk antrean, status aset ikut berubah, dan pekerjaan `tertunda` lahir dalam transaksi yang sama | Login admin → tab **Antrean** → buka detail → aksi **Periksa** → catatan opsional → **Tandai diperiksa** | Tiket `diperiksa`; aset `diperiksa`; **tepat satu** riwayat `tertunda` kategori `inspeksi`; KPI pekerjaan terbuka +1; screenshot | 10 m |
 | **U4** | Admin **Setujui** | Membuktikan reuse pekerjaan `tertunda` (bukan baris kedua), pembatasan status, dan stok tidak bergerak ganda | Antrean → **Setujui** → tindakan ≥3 karakter → kategori → status aset `rusak` → delta stok `0` untuk PC | Tiket `diproses`; pekerjaan `tertunda` berubah `berjalan` (tetap satu baris); opsi `baik` tidak tersedia; stok tidak berubah; screenshot | 10 m |
 | **U5** | Admin **Selesaikan** | Pekerjaan penutup adalah satu-satunya jalan aset kembali `baik` lewat tiket | Tab **Riwayat** → pekerjaan `berjalan` → **Selesaikan** → outcome `baik` → delta `0` | Pekerjaan `selesai` + `completed_at`; tiket `selesai`; aset `baik`; delta stok tetap 0; screenshot | 10 m |
@@ -498,13 +531,13 @@ Sesi dianggap selesai hanya bila semua ini ada:
 
 | Kasus | Cara | Hasil yang harus terjadi |
 |---|---|---|
-| Akun non-admin membuka panel | Login panel dengan akun `user` | Layar “Anda bukan admin”; tidak ada data bisnis yang bisa diubah |
+| Akun non-admin membuka panel | Login panel dengan akun `user` | Layar "Akun ini bukan admin"; tidak ada data bisnis yang bisa diubah |
 | Setujui dua kali | Approve tiket yang sudah `diproses`, atau klik ulang | Ditolak server: “Pengajuan sudah diproses” |
 | Approve dengan status `baik` | Pilih `baik` bila opsi bisa dipaksa lewat request | Ditolak: “Status hasil persetujuan hanya bisa rusak atau diperiksa” |
 | Delta stok pada PC | Isi `p_qty_delta ≠ 0` untuk tiket PC | Ditolak: “Perubahan stok hanya untuk barang pendukung” |
 | Stok tanpa alasan | Tab Aset → ubah qty tanpa alasan ≥3 karakter | Ditolak server; tidak ada baris riwayat stok |
 | Laporan ganda | Laporkan aset yang sama dua kali | Tiket pertama dipakai ulang (`reused=true`), bukan tiket baru |
-| Offline di Android | Airplane mode / `adb shell svc wifi disable` + `svc data disable` | Banner offline, data cache tetap tampil, tombol berubah “Butuh koneksi untuk melapor”; setelah online kembali normal |
+| Offline di Android | Airplane mode / `adb shell svc wifi disable` + `svc data disable`, **setelah login** (cold start offline berhenti sebelum shell) | Banner offline, data cache tetap tampil, tombol berubah “Butuh koneksi untuk melapor”; setelah online kembali normal |
 | Offline di Chrome | Matikan jaringan saat `-d chrome` | **Tidak diuji sebagai acceptance**; perilaku web memang tanpa banner (lihat batasan) |
 
 ### Perintah yang dipakai
@@ -513,12 +546,15 @@ Sesi dianggap selesai hanya bila semua ini ada:
 cd D:\botan
 $cfg = Get-Content .env | Where-Object { $_ -match '^[A-Za-z0-9_]+=' } | ConvertFrom-StringData
 
-# mobile
+# cek .env tanpa membangun apa pun
+node run.js check
+
+# mobile (setara: node run.js mobile)
 flutter emulators --launch Pixel_7
 flutter devices
 flutter run -d <device-id> --dart-define=SUPABASE_URL=$cfg.SUPABASE_URL --dart-define=SUPABASE_PUBLISHABLE_KEY=$cfg.SUPABASE_PUBLISHABLE_KEY
 
-# panel admin (boleh Chrome untuk sesi uji)
+# panel admin (setara: node run.js admin, port 8080)
 flutter run -d chrome -t lib/admin_main.dart --dart-define=SUPABASE_URL=$cfg.SUPABASE_URL --dart-define=SUPABASE_PUBLISHABLE_KEY=$cfg.SUPABASE_PUBLISHABLE_KEY
 
 # automatis
