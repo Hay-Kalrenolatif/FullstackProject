@@ -493,6 +493,10 @@ ada di `docs/PANDUAN-TES.md`.
 - **APK/AAB tidak di-commit.** `dist/` di-gitignore dan CI (`.github/workflows/test.yml`)
   menolak push bila ada `dist/*`, `*.apk`, atau `*.aab` yang ter-track. Artefak dirilis
   lewat GitHub Releases, bukan lewat repo.
+- **CI menyematkan Flutter 3.47.4** (`flutter-version`). Flutter stable yang lebih baru
+  menandai `package:flutter/material.dart` sebagai deprecated (info), dan `flutter analyze`
+  gagal walau kode tidak berubah. Naikkan versi itu bersama migrasi ke `material_ui`,
+  jangan hanya mengandalkan `channel: stable`.
 - **Jangan membuat data demo dengan INSERT mentah.** Jalur yang sah hanya RPC
   `sibal_report_issue` → `sibal_check_report` → `sibal_approve_report` →
   `sibal_complete_maintenance`, supaya trigger status dan invariant “satu tiket
