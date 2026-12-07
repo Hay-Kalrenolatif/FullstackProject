@@ -98,7 +98,7 @@ class _LoginPageState extends State<LoginPage> {
                         TextField(
                           controller: _fullName,
                           textCapitalization: TextCapitalization.words,
-                          decoration: dec('Nama tampilan', prefix: const Icon(Icons.badge_outlined, color: Colors.white38, size: 18)),
+                          decoration: dec('Nama Lengkap', prefix: const Icon(Icons.badge_outlined, color: Colors.white38, size: 18)),
                           style: const TextStyle(color: Colors.white),
                         ),
                         const SizedBox(height: 14),
