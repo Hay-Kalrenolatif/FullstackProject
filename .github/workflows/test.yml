@@ -30,6 +30,11 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
+          # Disematkan: Flutter stable yang lebih baru menandai
+          # `package:flutter/material.dart` sebagai deprecated (info) sehingga
+          # `flutter analyze` gagal walau kode tidak berubah. Samakan dengan
+          # versi pengembangan lokal; naikkan ini bersama migrasi material_ui.
+          flutter-version: '3.47.4'
           channel: stable
           cache: true
 
