@@ -94,10 +94,10 @@ flutter pub get
 Konfigurasi Environment
 ```text
 # Menjalankan target Mobile
-flutter run -t lib/main.dart --dart-define=SUPABASE_URL=URL_ANDA --dart-define=SUPABASE_ANON_KEY=KEY_ANDA
+flutter run -t lib/main.dart --dart-define=SUPABASE_URL=URL_ANDA --dart-define=SUPABASE_PUBLISHABLE_KEY=KEY_ANDA
 
 # Menjalankan target Web Admin
-flutter run -d chrome -t lib/admin_main.dart --dart-define=SUPABASE_URL=URL_ANDA --dart-define=SUPABASE_ANON_KEY=KEY_ANDA
+flutter run -d chrome -t lib/admin_main.dart --dart-define=SUPABASE_URL=URL_ANDA --dart-define=SUPABASE_PUBLISHABLE_KEY=KEY_ANDA
 ```
 Menjalankan Automated Test:
 ```text
